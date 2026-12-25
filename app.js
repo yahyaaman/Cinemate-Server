@@ -7,6 +7,8 @@ import collectionRoutes from "./routes/collection.js";
 import alertRoutes from "./routes/alert.js";
 import progressRoutes from "./routes/progress.js";
 import ratingRoutes from "./routes/rating.js";
+import clipRoutes from "./routes/clip.js";
+import settingsRoutes from "./routes/settings.js";
 import suggestionRoutes from "./routes/suggestion.js";
 import { requireDatabase } from "./data/database.js";
 import { apiLimiter } from "./middlewares/rateLimit.js";
@@ -32,6 +34,8 @@ app.use("/api/v1/collection", collectionRoutes);
 app.use("/api/v1/alerts", alertRoutes);
 app.use("/api/v1/progress", progressRoutes);
 app.use("/api/v1/ratings", ratingRoutes);
+app.use("/api/v1/clips", clipRoutes);
+app.use("/api/v1/settings", settingsRoutes);
 app.use("/api/v1/suggestion", suggestionRoutes);
 
 app.use(notFound);

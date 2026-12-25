@@ -81,6 +81,52 @@ export const statsQuery = z.object({
 
 export const alertBody = z.object({ title, posterPath: imagePath });
 
+/* Reels */
+const youtubeKey = z.string().regex(/^[\w-]{1,32}$/, "Invalid video");
+export const clipParams = z.object({ mediaType, mediaID: mediaId, key: youtubeKey });
+export const clipsBody = z.object({
+  clips: z
+    .array(
+      clipParams.extend({
+        name: z.string().max(300),
+        type: z.string().max(40),
+        vertical: z.boolean(),
+        title,
+        posterPath: imagePath,
+        backdropPath: imagePath,
+        overview: z.string().max(2000).default(""),
+        date,
+        rating: z.number().min(0).max(10).nullish(),
+      })
+    )
+    .min(1)
+    .max(50), // stays under the size limit of a request
+});
+
+/*
+ * Settings. The names of colours, layouts and sections belong to the app and
+ * change with it; checked here are the form and the size. Keys are plain words,
+ * so nothing can be mistaken for a database operator.
+ */
+const word = z.string().regex(/^[A-Za-z]{1,30}$/, "Invalid name");
+const flat = z
+  .record(word, z.union([z.string().max(60), z.number(), z.boolean(), z.null()]))
+  .refine((entry) => Object.keys(entry).length <= 40, "Too many entries");
+const names = z.array(word).max(60);
+const layout = z.object({ order: names, hidden: names.optional() });
+export const settingsBody = z
+  .object({
+    appearance: flat,
+    themes: z.array(flat).max(24),
+    homeLayout: z.object({ movie: layout.optional(), tv: layout.optional() }),
+    preferences: z.object({
+      region: z.string().regex(/^[A-Z]{2}$/, "Invalid country").nullable(),
+      services: z.array(z.number().int().positive()).max(300),
+    }),
+  })
+  .partial()
+  .refine((sections) => Object.keys(sections).length > 0, "Nothing to save");
+
 const MAX_EPISODES = 5000; // the longest-running shows, marked in one go
 export const tvParams = z.object({ tvID: mediaId });
 export const markEpisodesBody = z.object({

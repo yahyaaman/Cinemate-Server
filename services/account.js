@@ -1,8 +1,10 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcrypt";
 import Alert from "../models/alert.js";
+import Clip from "../models/clip.js";
 import EpisodeView from "../models/episodeView.js";
 import Rating from "../models/rating.js";
+import Settings from "../models/settings.js";
 import User from "../models/user.js";
 import Collection from "../models/collection.js";
 import { HttpError } from "../utils/http.js";
@@ -68,6 +70,8 @@ export const removeAccount = async (user, email, password) => {
   await Alert.deleteMany({ user: user._id });
   await EpisodeView.deleteMany({ user: user._id });
   await Rating.deleteMany({ user: user._id });
+  await Clip.deleteMany({ user: user._id });
+  await Settings.deleteOne({ user: user._id });
   await User.deleteOne({ _id: user._id });
 };
 
