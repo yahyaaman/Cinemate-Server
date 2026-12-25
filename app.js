@@ -8,6 +8,7 @@ import alertRoutes from "./routes/alert.js";
 import progressRoutes from "./routes/progress.js";
 import ratingRoutes from "./routes/rating.js";
 import suggestionRoutes from "./routes/suggestion.js";
+import { requireDatabase } from "./data/database.js";
 import { apiLimiter } from "./middlewares/rateLimit.js";
 import { errorHandler, notFound } from "./middlewares/error.js";
 
@@ -20,12 +21,12 @@ app.use(helmet());
 app.use(cors());
 app.use(express.json({ limit: "100kb" }));
 
-app.get("/health", (_req, res) => {
+app.get("/health", requireDatabase, (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
   res.status(connected ? 200 : 503).json({ ok: connected });
 });
 
-app.use("/api/v1", apiLimiter);
+app.use("/api/v1", apiLimiter, requireDatabase);
 app.use("/api/v1/user", userRoutes);
 app.use("/api/v1/collection", collectionRoutes);
 app.use("/api/v1/alerts", alertRoutes);
