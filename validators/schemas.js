@@ -1,0 +1,128 @@
+import { z } from "zod";
+import { SORT_KEYS } from "../services/library.js";
+
+const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email("Invalid email"));
+// bcrypt ignores everything past 72 bytes.
+const newPassword = z.string().min(8, "Must be at least 8 characters").max(72);
+const existingPassword = z.string().min(1, "Required").max(200);
+const mediaId = z.coerce.number().int().positive();
+const mediaType = z.enum(["movie", "tv"]);
+const title = z.string().trim().min(1).max(300);
+const imagePath = z.string().max(300).nullish();
+const date = z.string().max(40).nullish();
+const runtime = z.number().int().min(0).max(2000).nullish(); // minutes
+const queryFlag = z.enum(["true", "false"]).transform((value) => value === "true");
+const year = z.coerce.number().int().min(1870).max(2200);
+const collectionName = z.string().trim().min(1, "Required").max(60);
+
+export const idParams = z.object({ id: objectId });
+export const mediaParams = z.object({ mediaType, mediaID: mediaId });
+
+export const signupBody = z.object({
+  name: z.string().trim().min(1, "Required").max(80),
+  email,
+  password: newPassword,
+});
+export const loginBody = z.object({ email, password: existingPassword });
+export const deleteUserBody = z.object({ email, password: existingPassword });
+export const changePasswordBody = z.object({
+  currentPassword: existingPassword,
+  newPassword,
+});
+export const resetCodeBody = z.object({ email });
+export const forgotPasswordBody = z.object({
+  email,
+  resetToken: z.string().regex(/^\d{5}$/, "Invalid code"),
+  password: newPassword,
+});
+
+export const libraryQuery = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).catch(1),
+  limit: z.coerce.number().int().min(1).max(50).catch(15),
+  q: z.string().trim().max(100).optional(),
+  sort: z.enum(SORT_KEYS).catch("date_added_desc"),
+  watched: queryFlag.optional(),
+  yearFrom: year.optional(),
+  yearTo: year.optional(),
+});
+
+export const addMovieBody = z.object({
+  movieID: mediaId,
+  name: title,
+  movieImg: imagePath,
+  movieDate: date,
+});
+export const addTvBody = z.object({
+  tvID: mediaId,
+  name: title,
+  tvImg: imagePath,
+  tvDate: date,
+});
+export const removeMovieBody = z.object({ movieID: mediaId });
+export const removeTvBody = z.object({ tvID: mediaId });
+export const watchedBody = z.object({
+  watched: z.boolean(),
+  runtime,
+});
+
+export const ratingBody = z.object({ value: z.number().int().min(1).max(5), title });
+
+const isTimezone = (value) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: value }));
+  } catch {
+    return false;
+  }
+};
+export const statsQuery = z.object({
+  timezone: z.string().max(60).refine(isTimezone).catch("UTC"),
+});
+
+export const alertBody = z.object({ title, posterPath: imagePath });
+
+const MAX_EPISODES = 5000; // the longest-running shows, marked in one go
+export const tvParams = z.object({ tvID: mediaId });
+export const markEpisodesBody = z.object({
+  watched: z.boolean(),
+  backfill: z.boolean().optional(),
+  seasons: z
+    .array(
+      z.object({
+        season: z.number().int().min(0).max(10_000), // some shows number seasons by year
+        episodes: z.array(z.number().int().min(0).max(100_000)).min(1),
+        runtimes: z.array(runtime).optional(), // same order as episodes
+      })
+    )
+    .min(1)
+    .max(500)
+    .refine(
+      (seasons) => seasons.reduce((sum, { episodes }) => sum + episodes.length, 0) <= MAX_EPISODES,
+      "Too many episodes"
+    ),
+});
+
+export const collectionBody = z.object({ name: collectionName });
+export const collectionListQuery = z.object({
+  itemID: mediaId.optional(),
+  itemType: mediaType.optional(),
+});
+export const addItemBody = z.object({
+  collectionID: objectId,
+  itemID: mediaId,
+  itemType: mediaType,
+  name: title,
+  itemImg: imagePath,
+  itemDate: date,
+});
+export const removeItemBody = z.object({
+  collectionID: objectId,
+  itemID: mediaId,
+  itemType: mediaType,
+});
+
+export const suggestionBody = z.object({
+  mood: z.string().trim().min(1).max(40),
+  mediaType,
+  exclude: z.array(z.string().max(200)).max(20).default([]),
+});

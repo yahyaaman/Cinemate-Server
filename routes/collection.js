@@ -1,28 +1,50 @@
 import express from "express";
-import {
-  createCollection,
-  getCollectionByID,
-  editCollection,
-  getAllCollections,
-  addItemToCollection,
-  removeItemFromCollection,
-  getUserCollections,
-  deleteCollection,
-} from "../controllers/collection.js";
+import * as collection from "../controllers/collection.js";
+import { isAuthenticated } from "../middlewares/auth.js";
+import { validate } from "../middlewares/validate.js";
+import { asyncHandler } from "../utils/http.js";
+import * as schema from "../validators/schemas.js";
 
 const router = express.Router();
 
-router.post("/create-collection", createCollection);
-router.get("/", getAllCollections);
-router.get("/get-collection/:id", getCollectionByID);
-router.get("/get-user-collections/:id", getUserCollections);
-router.post("/edit-collection/:id", editCollection);
-router.post("/delete-collection/:id", deleteCollection);
-router.post("/add-to-collection", addItemToCollection);
-router.post("/remove-from-collection", removeItemFromCollection);
+router.use(isAuthenticated);
 
-// router.post("/signup", signup);
+const byId = validate({ params: schema.idParams });
 
-// router.delete("/delete-user", isAuthenticated, deleteUser);
+router.get(
+  "/",
+  validate({ query: schema.collectionListQuery }),
+  asyncHandler(collection.getCollections)
+);
+router.get(
+  "/get-collection/:id",
+  byId,
+  asyncHandler(collection.getCollectionByID)
+);
+router.post(
+  "/create-collection",
+  validate({ body: schema.collectionBody }),
+  asyncHandler(collection.createCollection)
+);
+router.post(
+  "/edit-collection/:id",
+  validate({ params: schema.idParams, body: schema.collectionBody }),
+  asyncHandler(collection.editCollection)
+);
+router.post(
+  "/delete-collection/:id",
+  byId,
+  asyncHandler(collection.deleteCollection)
+);
+router.post(
+  "/add-to-collection",
+  validate({ body: schema.addItemBody }),
+  asyncHandler(collection.addItemToCollection)
+);
+router.post(
+  "/remove-from-collection",
+  validate({ body: schema.removeItemBody }),
+  asyncHandler(collection.removeItemFromCollection)
+);
 
 export default router;

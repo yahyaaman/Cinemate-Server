@@ -1,21 +1,16 @@
 import jwt from "jsonwebtoken";
-import { config } from "dotenv";
+import { env } from "../config/env.js";
 
-config({
-  path: "./config.env",
+export const createSession = (user, message) => ({
+  success: true,
+  message,
+  token: jwt.sign({ _id: user._id }, env.jwtSecret, {
+    expiresIn: env.jwtExpiresIn,
+  }),
 });
 
-export const sendTokenToClient = (user, message) => {
-  try {
-    const token = jwt.sign({ _id: user._id }, process.env.JWT_SECRET);
+/** The only user fields that ever leave the API. */
+export const toPublicUser = ({ _id, name, email }) => ({ _id, name, email });
 
-    return {
-      success: true,
-      message,
-      token,
-    };
-  } catch (err) {
-    console.error(err);
-    throw new Error("Error while generating token");
-  }
-};
+export const escapeRegex = (value) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

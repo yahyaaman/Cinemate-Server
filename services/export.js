@@ -1,0 +1,32 @@
+import Alert from "../models/alert.js";
+import Collection from "../models/collection.js";
+import EpisodeView from "../models/episodeView.js";
+import Rating from "../models/rating.js";
+import User from "../models/user.js";
+
+/** Everything the user has put into Cinemate, without credentials or internal ids. */
+export const exportData = async (userId) => {
+  const mine = { user: userId };
+  const [user, collections, episodes, ratings, alerts] = await Promise.all([
+    User.findById(userId).select("name email wishlist tvwishlist").lean(),
+    Collection.find(mine).select("name items -_id").lean(),
+    EpisodeView.find(mine)
+      .sort({ tvID: 1, season: 1, episode: 1 })
+      .select("tvID season episode watchedAt backfill -_id")
+      .lean(),
+    Rating.find(mine).sort({ ratedAt: 1 }).select("mediaType mediaID title value ratedAt -_id").lean(),
+    Alert.find(mine).select("mediaType mediaID title createdAt -_id").lean(),
+  ]);
+  const withoutOwner = ({ user: _owner, ...item }) => item;
+  return {
+    exportedAt: new Date(),
+    name: user.name,
+    email: user.email,
+    movies: user.wishlist.map(withoutOwner),
+    shows: user.tvwishlist.map(withoutOwner),
+    collections,
+    episodes,
+    ratings,
+    alerts,
+  };
+};
