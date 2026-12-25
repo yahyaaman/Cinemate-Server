@@ -1,467 +1,100 @@
 import User from "../models/user.js";
-import bcrypt from "bcrypt";
-import { sendTokenToClient } from "../utils/features.js";
-import mongoose from "mongoose";
-import nodemailer from "nodemailer";
+import * as account from "../services/account.js";
+import * as library from "../services/library.js";
+import { isMailConfigured } from "../services/mail.js";
+import { createSession, toPublicUser } from "../utils/features.js";
+import { HttpError } from "../utils/http.js";
 
-export const getAllUsers = async (req, res, next) => {
-  let users;
-  try {
-    users = await User.find();
-  } catch (err) {
-    console.log(err);
-  }
-  if (!users) {
-    return res.status(404).json({
-      message: "No User found",
-    });
-  }
+/* Account */
 
-  return res.status(200).json({ users });
-};
-
-export const signup = async (req, res, next) => {
-  const { email, name, password } = req.body;
-  console.log("test", req.body);
-  let existingUser;
-  try {
-    existingUser = await User.findOne({ email });
-  } catch (err) {
-    return console.log(err);
-  }
-  if (existingUser) {
-    return res.status(400).json({
-      message: "User Already Exists",
-    });
-  }
-
-  const saltRounds = 10;
-  const salt = await bcrypt.genSalt(saltRounds);
-
-  const hashedPassword = await bcrypt.hash(password, salt);
-  const newUser = await User.create({
-    email,
-    name,
-    password: hashedPassword,
+export const signup = async (req, res) => {
+  const user = await account.registerUser(req.valid.body);
+  res.status(201).json({
+    result: createSession(user, "Signup Successful"),
+    newUser: toPublicUser(user),
   });
-
-  try {
-    await newUser.save();
-  } catch (err) {
-    return console.log(err);
-  }
-  const result = sendTokenToClient(newUser, "Signup Successful");
-  return res.status(201).json({ result, newUser });
 };
 
-export const login = async (req, res, next) => {
-  const { email, password } = req.body;
-  let existingUser;
-  let existingUserID;
-  try {
-    existingUser = await User.findOne({ email });
-    existingUserID = await existingUser.id;
-  } catch (err) {
-    return console.log(err);
-  }
-  if (!existingUser) {
-    return res.status(404).json({
-      message: "User does not exist",
-    });
-  }
-  const isPasswordCorrect = await bcrypt.compare(
-    password,
-    existingUser.password
-  );
-  if (!isPasswordCorrect) {
-    return res.status(400).json({
-      message: "Incorrect Password",
-    });
-  }
-
-  try {
-    const result = sendTokenToClient(existingUser, "Login Successful");
-    return res.status(200).json({ result, existingUser });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({
-      message: "Error while sending token",
-    });
-  }
+export const login = async (req, res) => {
+  const { email, password } = req.valid.body;
+  const user = await account.verifyCredentials(email, password);
+  res.status(200).json({
+    result: createSession(user, "Login Successful"),
+    existingUser: toPublicUser(user),
+  });
 };
 
-export const deleteUser = async (req, res, next) => {
-  const { email, password } = req.body;
-  let existingUser;
-  try {
-    existingUser = await User.findOne({ email });
-  } catch (err) {
-    return console.log(err);
-  }
-  if (!existingUser) {
-    return res.status(404).json({
-      message: "User does not exist",
-    });
-  }
-  const isPasswordCorrect = await bcrypt.compare(
-    password,
-    existingUser.password
-  );
-  if (!isPasswordCorrect) {
-    return res.status(400).json({
-      message: "Incorrect Password",
-    });
-  }
-
-  try {
-    await User.findOneAndDelete({ email });
-    res.status(200).send({
-      success: true,
-      message: "User Deleted successfully",
-    });
-  } catch (err) {
-    console.log(err);
-    res.status(500).send({
-      success: false,
-      message: "Error while deleting user",
-      err,
-    });
-  }
-};
-
-export const changePassword = async (req, res, next) => {
-  const { currentPassword, newPassword } = req.body;
-
-  const isCurrentPasswordCorrect = await bcrypt.compare(
-    currentPassword,
-    req.user.password
-  );
-
-  if (!isCurrentPasswordCorrect) {
-    return res.status(400).json({
-      message: "Current password is incorrect",
-    });
-  }
-
-  const saltRounds = 10;
-  const salt = await bcrypt.genSalt(saltRounds);
-  const hashedPassword = await bcrypt.hash(newPassword, salt);
-
-  try {
-    await User.findByIdAndUpdate(req.user._id, { password: hashedPassword });
-  } catch (err) {
-    console.log(err);
-  }
-
-  return res.status(202).json({
+export const changePassword = async (req, res) => {
+  const { currentPassword, newPassword } = req.valid.body;
+  await account.updatePassword(req.user._id, currentPassword, newPassword);
+  // Older tokens stop working now, so hand this device a fresh one.
+  res.status(202).json({
     message: "Password changed successfully",
+    result: createSession(req.user, "Session renewed"),
   });
 };
 
-export const addToWishlist = async (req, res) => {
-  try {
-    const { name, movieID, movieImg, movieDate, user } = req.body;
-
-    const wishlistedDate = new Date();
-    let existingUser;
-    try {
-      existingUser = await User.findById(user);
-    } catch (error) {
-      console.error("Error finding user:", error);
-      return res.status(500).json({ message: "Server Error" });
-    }
-
-    if (!existingUser) {
-      return res
-        .status(400)
-        .json({ message: "Unable to find user with this ID" });
-    }
-
-    try {
-      const session = await mongoose.startSession();
-      session.startTransaction();
-      // await newWishlistedItem.save();
-
-      existingUser.wishlist.push({
-        name,
-        movieID,
-        movieImg,
-        movieDate,
-        wishlistedDate,
-        user,
-      });
-      await existingUser.save();
-      await session.commitTransaction();
-
-      return res.status(201).json(existingUser);
-    } catch (error) {
-      console.log(error);
-      return res.status(500).json({ message: error });
-    }
-  } catch (error) {
-    console.error("Error adding to wishlist:", error);
-    res.status(500).json({ message: "Server Error" });
-  }
-};
-
-export const addToTvWishlist = async (req, res) => {
-  try {
-    const { name, tvID, tvImg, tvDate, user } = req.body;
-    const wishlistedDate = new Date();
-
-    let existingUser;
-    try {
-      existingUser = await User.findById(user);
-    } catch (error) {
-      console.error("Error finding user:", error);
-      return res.status(500).json({ message: "Server Error" });
-    }
-
-    if (!existingUser) {
-      return res
-        .status(400)
-        .json({ message: "Unable to find user with this ID" });
-    }
-
-    try {
-      const session = await mongoose.startSession();
-      session.startTransaction();
-
-      existingUser.tvwishlist.push({
-        name,
-        tvID,
-        tvImg,
-        tvDate,
-        wishlistedDate,
-        user,
-      });
-      await existingUser.save();
-      await session.commitTransaction();
-
-      return res.status(201).json(existingUser);
-    } catch (error) {
-      console.log(error);
-      return res.status(500).json({ message: error });
-    }
-  } catch (error) {
-    console.error("Error adding to wishlist:", error);
-    res.status(500).json({ message: "Server Error" });
-  }
-};
-
-export const removeFromTvWishlist = async (req, res) => {
-  try {
-    const { tvID, user } = req.body;
-    let existingUser;
-    try {
-      existingUser = await User.findById(user);
-    } catch (error) {
-      console.error("Error finding user:", error);
-      return res.status(500).json({ message: "Server Error" });
-    }
-
-    if (!existingUser) {
-      return res
-        .status(400)
-        .json({ message: "Unable to find user with this ID" });
-    }
-
-    try {
-      const session = await mongoose.startSession();
-      session.startTransaction();
-
-      // Find the index of the item in the wishlist array
-      const indexToRemove = existingUser.tvwishlist.findIndex(
-        (item) => item.tvID === tvID
-      );
-
-      // If the item is found, remove it from the wishlist array
-      if (indexToRemove !== -1) {
-        existingUser.tvwishlist.splice(indexToRemove, 1);
-      } else {
-        return res.status(404).json({ message: "Item not found in wishlist" });
-      }
-
-      await existingUser.save();
-      await session.commitTransaction();
-
-      return res.status(200).json(existingUser);
-    } catch (error) {
-      console.log(error);
-      return res.status(500).json({ message: error });
-    }
-  } catch (error) {
-    console.error("Error removing from wishlist:", error);
-    res.status(500).json({ message: "Server Error" });
-  }
-};
-
-export const removeFromWishlist = async (req, res) => {
-  try {
-    const { movieID, user } = req.body;
-    let existingUser;
-    try {
-      existingUser = await User.findById(user);
-    } catch (error) {
-      console.error("Error finding user:", error);
-      return res.status(500).json({ message: "Server Error" });
-    }
-
-    if (!existingUser) {
-      return res
-        .status(400)
-        .json({ message: "Unable to find user with this ID" });
-    }
-
-    try {
-      const session = await mongoose.startSession();
-      session.startTransaction();
-
-      // Find the index of the item in the wishlist array
-      const indexToRemove = existingUser.wishlist.findIndex(
-        (item) => item.movieID === movieID
-      );
-
-      // If the item is found, remove it from the wishlist array
-      if (indexToRemove !== -1) {
-        existingUser.wishlist.splice(indexToRemove, 1);
-      } else {
-        return res.status(404).json({ message: "Item not found in wishlist" });
-      }
-
-      await existingUser.save();
-      await session.commitTransaction();
-
-      return res.status(200).json(existingUser);
-    } catch (error) {
-      console.log(error);
-      return res.status(500).json({ message: error });
-    }
-  } catch (error) {
-    console.error("Error removing from wishlist:", error);
-    res.status(500).json({ message: "Server Error" });
-  }
-};
-
-export const getAUser = async (req, res) => {
-  const userID = req.params.id;
-  try {
-    const existingUser = await User.findById(userID);
-
-    if (!existingUser) {
-      return res.status(404).json({
-        message: "User does not exist",
-      });
-    }
-
-    return res.status(200).json({ existingUser });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({
-      message: "Internal server error",
-    });
-  }
-};
-
-const generateRandomToken = (length) => {
-  const characters = "0123456789";
-  let token = "";
-  for (let i = 0; i < length; i++) {
-    const randomIndex = Math.floor(Math.random() * characters.length);
-    token += characters[randomIndex];
-  }
-  return token;
+export const deleteUser = async (req, res) => {
+  const { email, password } = req.valid.body;
+  await account.removeAccount(req.user, email, password);
+  res.status(200).json({ success: true, message: "User Deleted successfully" });
 };
 
 export const generateResetToken = async (req, res) => {
-  const { email } = req.body;
-
-  try {
-    const user = await User.findOne({ email });
-    console.log(email);
-
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
-
-    const resetToken = generateRandomToken(5);
-
-    user.resetToken = resetToken;
-    await user.save();
-
-    const transporter = nodemailer.createTransport({
-      service: "hotmail",
-      host: "smtp-mail.outlook.com",
-      secure: false,
-      port: 587,
-      auth: {
-        user: "yahyaaman@hotmail.com",
-        pass: "*****",
-      },
-    });
-
-    const mailOptions = {
-      from: "yahyaaman@hotmail.com",
-      to: email,
-      subject: "Password Reset Token",
-      text: `Your password reset token is: ${resetToken}`,
-    };
-
-    transporter.sendMail(mailOptions, (error, info) => {
-      if (error) {
-        console.error(error);
-        return res.status(500).json({ message: "Internal Server Error" });
-      } else {
-        console.log("Email sent: " + info.response);
-        return res
-          .status(200)
-          .json({ message: "Reset token sent successfully" });
-      }
-    });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Internal Server Error" });
+  if (!isMailConfigured()) {
+    throw new HttpError(503, "Password reset is not available right now");
   }
+  await account.issueResetCode(req.valid.body.email);
+  res.status(200).json({
+    message: "If that email has an account, a reset code is on its way",
+  });
 };
 
 export const forgotPassword = async (req, res) => {
-  const { email, resetToken, password } = req.body;
+  await account.resetPassword(req.valid.body);
+  res.status(200).json({ message: "Password successfully changed" });
+};
 
-  console.log("Token Provided from body: ", resetToken);
-  console.log("Password: ", password);
-  try {
-    const user = await User.findOne({ email });
+export const getAUser = async (req, res) => {
+  const existingUser = await User.findById(req.user._id)
+    .select("name email wishlist tvwishlist")
+    .lean();
+  res.status(200).json({ existingUser });
+};
 
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
+/* Watchlists: one handler per action, bound to a media type by the router */
 
-    console.log("Stored token of the user: ", user.email);
+export const getLibrary = (mediaType) => async (req, res) => {
+  res
+    .status(200)
+    .json(await library.listLibrary(req.user._id, mediaType, req.valid.query));
+};
 
-    if (user.resetToken === resetToken) {
-      const newPassword = password;
+export const addToLibrary = (mediaType) => async (req, res) => {
+  res
+    .status(201)
+    .json(await library.addToLibrary(req.user._id, mediaType, req.valid.body));
+};
 
-      const saltRounds = 10;
-      const salt = await bcrypt.genSalt(saltRounds);
+export const removeFromLibrary = (mediaType) => async (req, res) => {
+  const { movieID, tvID } = req.valid.body;
+  res
+    .status(200)
+    .json(
+      await library.removeFromLibrary(req.user._id, mediaType, movieID ?? tvID)
+    );
+};
 
-      user.password = await bcrypt.hash(newPassword, salt);
+export const getLibraryStatus = async (req, res) => {
+  const { mediaType, mediaID } = req.valid.params;
+  res
+    .status(200)
+    .json(await library.getLibraryStatus(req.user._id, mediaType, mediaID));
+};
 
-      user.resetToken = null;
-
-      await user.save();
-
-      return res.status(200).json({ message: "Password successfully changed" });
-    } else {
-      return res
-        .status(400)
-        .json({ message: "Invalid or expired reset token" });
-    }
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Internal Server Error" });
-  }
+export const setWatched = async (req, res) => {
+  const { mediaType, mediaID } = req.valid.params;
+  res
+    .status(200)
+    .json(await library.setWatched(req.user._id, mediaType, mediaID, req.valid.body));
 };
