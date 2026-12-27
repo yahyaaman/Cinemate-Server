@@ -4,7 +4,7 @@ import Rating from "../models/rating.js";
 import User from "../models/user.js";
 
 // For titles whose length was not known when they were marked.
-const TYPICAL_MINUTES = { movie: 110, episode: 40 };
+export const TYPICAL_MINUTES = { movie: 110, episode: 40 };
 const MONTHS = 12;
 
 const minutes = (kind) => ({ $ifNull: ["$runtime", TYPICAL_MINUTES[kind]] });

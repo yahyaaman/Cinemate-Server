@@ -79,6 +79,54 @@ export const statsQuery = z.object({
   timezone: z.string().max(60).refine(isTimezone).catch("UTC"),
 });
 
+export const yearQuery = statsQuery.extend({ year });
+
+/* From other services */
+export const importBody = z.object({
+  items: z
+    .array(
+      z.object({
+        mediaType,
+        id: mediaId,
+        title,
+        posterPath: imagePath,
+        date,
+        watched: z.boolean().default(false),
+        watchedAt: z.coerce.date().min(new Date("1900-01-01")).max(new Date("2200-01-01")).nullish(),
+        runtime,
+        rating: z.number().int().min(1).max(5).nullish(),
+      })
+    )
+    .min(1)
+    .max(100),
+});
+
+/* Diary */
+const day = z.iso.date("Invalid date");
+const diaryText = z.string().trim().max(4000);
+export const diaryQuery = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).catch(1),
+  limit: z.coerce.number().int().min(1).max(50).catch(30),
+  mediaType: mediaType.optional(),
+  mediaID: mediaId.optional(),
+});
+export const diaryBody = z.object({
+  mediaType,
+  mediaID: mediaId,
+  title,
+  posterPath: imagePath,
+  date: day,
+  text: diaryText.default(""),
+});
+export const diaryChanges = z
+  .object({ date: day, text: diaryText })
+  .partial()
+  .refine((changes) => Object.keys(changes).length > 0, "Nothing to save");
+
+/* Followed people */
+export const personParams = z.object({ personID: mediaId });
+export const personBody = z.object({ name: title, profilePath: imagePath });
+
 export const alertBody = z.object({ title, posterPath: imagePath });
 
 /* Reels */
@@ -122,6 +170,19 @@ export const settingsBody = z
     preferences: z.object({
       region: z.string().regex(/^[A-Z]{2}$/, "Invalid country").nullable(),
       services: z.array(z.number().int().positive()).max(300),
+    }),
+    goals: z.object({
+      movies: z.number().int().min(0).max(5000),
+      episodes: z.number().int().min(0).max(50_000),
+    }),
+    tastes: z.object({
+      kind: z.enum(["both", "movie", "tv"]),
+      genres: z.array(z.number().int().positive()).max(40),
+      languages: z.array(z.string().regex(/^[a-z]{2}$/, "Invalid language")).max(20),
+      era: word.nullable(),
+      favorites: z
+        .array(z.object({ mediaType, id: mediaId, title, posterPath: imagePath }))
+        .max(20),
     }),
   })
   .partial()

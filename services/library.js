@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import Rating from "../models/rating.js";
 import User from "../models/user.js";
 import { HttpError } from "../utils/http.js";
 import { escapeRegex } from "../utils/features.js";
@@ -115,4 +116,90 @@ export const setWatched = async (userId, mediaType, mediaID, { watched, runtime 
   );
   if (!matchedCount) throw new HttpError(404, "Item not found in wishlist");
   return { saved: true, watched };
+};
+
+const seen = (items, id) => items.map((item) => ({ id: item[id], watched: Boolean(item.watched) }));
+
+/** Every saved title by its id only: enough to tick off what was seen in long lists. */
+export const getLibraryIndex = async (userId) => {
+  const user = await User.findById(userId)
+    .select("wishlist.movieID wishlist.watched tvwishlist.tvID tvwishlist.watched")
+    .lean();
+  return { movies: seen(user.wishlist, "movieID"), shows: seen(user.tvwishlist, "tvID") };
+};
+
+const IMAGES = { movie: "movieImg", tv: "tvImg" };
+
+/**
+ * Titles from another service. What is already here wins: nothing is unmarked,
+ * and existing dates and ratings stay as they are.
+ *
+ * @returns {Promise<{ added: number }>} how many titles were not saved before
+ */
+export const importTitles = async (userId, items) => {
+  const now = Date.now();
+  const operations = items.flatMap((item, index) => {
+    const list = LISTS[item.mediaType];
+    const seenBefore = item.watched && {
+      watched: true,
+      watchedAt: item.watchedAt ?? null, // unknown is not "today"
+      ...(item.runtime && { runtime: item.runtime }),
+    };
+    const add = {
+      updateOne: {
+        filter: { _id: userId, [`${list.field}.${list.id}`]: { $ne: item.id } },
+        update: {
+          $push: {
+            [list.field]: {
+              [list.id]: item.id,
+              name: item.title,
+              [IMAGES[item.mediaType]]: item.posterPath ?? null,
+              [list.date]: item.date ?? null,
+              wishlistedDate: new Date(now - index),
+              ...seenBefore,
+            },
+          },
+        },
+      },
+    };
+    if (!seenBefore) return [add];
+    const mark = {
+      updateOne: {
+        filter: {
+          _id: userId,
+          [list.field]: { $elemMatch: { [list.id]: item.id, watched: { $ne: true } } },
+        },
+        update: {
+          $set: Object.fromEntries(
+            Object.entries(seenBefore).map(([key, value]) => [`${list.field}.$.${key}`, value])
+          ),
+        },
+      },
+    };
+    return [mark, add]; // in this order, or a new title would match twice
+  });
+  const before = await getLibraryIndex(userId);
+  await User.bulkWrite(operations, { ordered: true });
+
+  const rated = items.filter(({ rating }) => rating);
+  if (rated.length) {
+    await Rating.bulkWrite(
+      rated.map(({ mediaType, id, title, rating, watchedAt }) => ({
+        updateOne: {
+          filter: { user: userId, mediaType, mediaID: id },
+          update: { $setOnInsert: { value: rating, title, ratedAt: watchedAt ?? new Date(now) } },
+          upsert: true,
+        },
+      })),
+      { ordered: false }
+    );
+  }
+  const known = {
+    movie: new Set(before.movies.map(({ id }) => id)),
+    tv: new Set(before.shows.map(({ id }) => id)),
+  };
+  const fresh = new Set(
+    items.filter(({ mediaType, id }) => !known[mediaType].has(id)).map(({ mediaType, id }) => `${mediaType}${id}`)
+  );
+  return { added: fresh.size };
 };

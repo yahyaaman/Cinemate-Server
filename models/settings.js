@@ -12,6 +12,8 @@ const settingsSchema = new mongoose.Schema(
     themes: { type: [Object], default: undefined },
     homeLayout: { type: Object },
     preferences: { type: Object },
+    goals: { type: Object },
+    tastes: { type: Object },
   },
   { minimize: false } // an empty section differs from one that was never saved
 );

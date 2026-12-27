@@ -88,6 +88,13 @@ router.post(
 );
 
 router.get("/stats", validate({ query: schema.statsQuery }), asyncHandler(insight.stats));
+router.get("/year", validate({ query: schema.yearQuery }), asyncHandler(insight.year));
+router.get("/library-index", asyncHandler(insight.libraryIndex));
+router.post(
+  "/import",
+  validate({ body: schema.importBody }),
+  asyncHandler(insight.importLibrary)
+);
 router.get("/export", asyncHandler(insight.download));
 router.get("/get-user/:id", requireSelf, asyncHandler(user.getAUser));
 router.get(

@@ -2,7 +2,9 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcrypt";
 import Alert from "../models/alert.js";
 import Clip from "../models/clip.js";
+import DiaryEntry from "../models/diaryEntry.js";
 import EpisodeView from "../models/episodeView.js";
+import PersonFollow from "../models/personFollow.js";
 import Rating from "../models/rating.js";
 import Settings from "../models/settings.js";
 import User from "../models/user.js";
@@ -72,6 +74,8 @@ export const removeAccount = async (user, email, password) => {
   await Rating.deleteMany({ user: user._id });
   await Clip.deleteMany({ user: user._id });
   await Settings.deleteOne({ user: user._id });
+  await DiaryEntry.deleteMany({ user: user._id });
+  await PersonFollow.deleteMany({ user: user._id });
   await User.deleteOne({ _id: user._id });
 };
 
